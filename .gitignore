@@ -1,0 +1,16 @@
+# Xcode build output
+build/
+DerivedData/
+*.xcuserdatad/
+xcuserdata/
+
+# macOS
+.DS_Store
+
+# Swift Package / CocoaPods (unused but safe)
+.build/
+Pods/
+
+# Local secrets / signing
+*.mobileprovision
+*.p12
