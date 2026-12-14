@@ -43,9 +43,15 @@ iPhone/iPad 配置 App，通过 **Wi-Fi HTTP API** 连接 ESP32-P4 三路 CAN �
 
 状态来源：`GET /api/snapshot?groups=settings-lite` + `home-lite`，外加 `GET /api/nag/config`、`GET /api/blinkA/stats`（后两者的 enabled 标志不在 snapshot 里）。
 
-## 在 GitHub Actions 上编译 IPA
+## IPA 编译状态（已成功）
 
-仓库已配置 `.github/workflows/build-ipa.yml`：向 `main`/`master` push，或在 Actions 页手动点 **Run workflow**，即会用 macOS runner（自带 Xcode）编译，`brew install ldid` 假签名，打包 IPA 并上传为 artifact（保留 90 天）。
+GitHub Actions **Run #8 编译成功**，产出的 TrollStore IPA 已下载到本地：
+`TeslaFSD-BLE-TrollStore.ipa`（131 KB，含 `ldid -S` 假签名，可直接 TrollStore 安装）。
+
+- CI 使用 `macos-15-intel` runner（该账号的 arm64 runner 分配不到；且 Intel 上 Homebrew 无 bottle，改用 Procursus 预编译 ldid）。
+- 在线下载：仓库 Actions 页 → 最近一次成功 run → Artifacts → `TeslaFSD-BLE-TrollStore-IPA`（需登录 GitHub）。
+
+仓库已配置 `.github/workflows/build-ipa.yml`：向 `main`/`master` push，或在 Actions 页手动点 **Run workflow** 即会重新编译并上传 artifact（保留 90 天）。
 
 也可在本机 Mac（如 Mac mini M4）上执行：
 
