@@ -75,7 +75,7 @@ final class HTTPManager: ObservableObject {
             req.httpBody = body.data(using: .utf8)
         }
         do {
-            let (data, resp) = try await session.dataTask(for: req)
+            let (data, resp) = try await session.data(for: req)
             guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 appendLog("HTTP \((resp as? HTTPURLResponse)?.statusCode ?? -1) \(path)")
                 return nil
@@ -114,7 +114,7 @@ final class HTTPManager: ObservableObject {
             ("", settings), ("", home), ("nagCfg", nagCfg), ("blinkCfg", blinkCfg)
         ])
 
-        if let obj = try? JSONSerialization.jsonObject(with: statusJSON) as? [String: Any] {
+        if let obj = try? JSONSerialization.jsonObject(with: Data(statusJSON.utf8)) as? [String: Any] {
             func flag(_ root: String, _ key: String) -> Bool {
                 guard let d = obj[root] as? [String: Any] else { return false }
                 return d[key] as? Bool ?? false
