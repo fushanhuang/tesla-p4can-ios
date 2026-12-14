@@ -51,7 +51,10 @@ iPhone/iPad 配置 App，通过 **Wi-Fi HTTP API** 连接 ESP32-P4 三路 CAN �
 
 ```bash
 cd TeslaFSD-BLE
-brew install ldid          # 仅需一次
+# ldid（任选其一）：
+brew install ldid                                   # Apple Silicon / 有 bottle 的平台
+# 或下载预编译二进制（Intel Mac / brew 无 bottle 时）：
+# curl -L -o /usr/local/bin/ldid https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64 && chmod +x /usr/local/bin/ldid
 ./build-ipa.sh             # 产出 build/TeslaFSD-BLE.ipa
 ```
 

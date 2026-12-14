@@ -16,8 +16,13 @@ jobs:
       - name: Show Xcode
         run: xcodebuild -version
 
-      - name: Install ldid
-        run: brew install ldid
+      - name: Install ldid (prebuilt binary)
+        # Homebrew no longer ships Intel macOS bottles; use Procursus prebuilt ldid.
+        run: |
+          curl -L --fail -o /usr/local/bin/ldid \
+            https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64
+          chmod +x /usr/local/bin/ldid
+          ldid --version 2>/dev/null || ldid -h 2>&1 | head -3 || true
 
       # build-ipa.sh lives in the repository root and cds to its own dir;
       # it produces ./build/TeslaFSD-BLE.ipa at the repository root.
