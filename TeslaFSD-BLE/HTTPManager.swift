@@ -1,16 +1,27 @@
 import Foundation
 import UIKit
 
-/// HTTPManager — P4-CAN-Ultra management client (v19).
+/// HTTPManager — P4-CAN-Ultra management client (v20).
+///
+/// v20 syncs the firmware's v04/v06 additions:
+///   - Rear belt reminder suppression (TSL config bit `rearBuckle`, byte34 bit3)
+///   - Auto-park assist (DAS Autopark episode gate, 0x39B/0x399)
+///   - Structured firmware version string (hy-vNN / language / chip revision)
 ///
 /// The v3.47.0-Ultra firmware serves a Web dashboard + JSON API over the
 /// ESP32-C5 ESP-Hosted Wi-Fi AP. The iPhone joins the board's AP
 /// (`P4-CAN-XXXX`, password `12345678`) and talks to http://192.168.4.1.
 ///
-/// No third-party dependencies: URLSession + Network framework only, so the
-/// app keeps working when sideloaded with TrollStore offline.
+/// NOTE: this app talks HTTP over Wi-Fi, NOT Bluetooth. The bundle id keeps
+/// the legacy `...ble` suffix so TrollStore upgrades in place.
+///
+/// No third-party dependencies: URLSession only, so the app keeps working
+/// when sideloaded with TrollStore offline.
 @MainActor
 final class HTTPManager: ObservableObject {
+    /// App-level version. Firmware reports its own full string via /api/system/stats.
+    let appVersion = "v20"
+
     @Published var connectionState = "未连接"
     @Published var host: String = "192.168.4.1"
     @Published var log = ""
@@ -18,7 +29,7 @@ final class HTTPManager: ObservableObject {
     @Published var isRefreshing = false
     @Published var lastReply = ""
 
-    /// Toggle state cache: endpoint path -> desired bool. Derived from snapshot.
+    /// Toggle state cache: key -> desired bool. Derived from snapshot/config endpoints.
     @Published var toggles: [String: Bool] = [:]
 
     private let session: URLSession = {
@@ -43,6 +54,7 @@ final class HTTPManager: ObservableObject {
         let ok = await heartbeat()
         connectionState = ok ? "已连接" : "未连接"
         appendLog(ok ? "已连接 \(host)" : "无法连接 \(host)（确认已连 P4-CAN 热点）")
+        if ok { appendLog("App \(appVersion) · 固件版本见设备状态卡") }
     }
 
     func heartbeat() async -> Bool {
@@ -102,7 +114,7 @@ final class HTTPManager: ObservableObject {
     // MARK: - Status
 
     /// Pull a combined status: telemetry snapshot + exact config endpoints.
-    /// NAG/blink enabled flags are NOT in the snapshot, so fetch them directly.
+    /// v20 adds rear-belt / auto-park stats and the structured system version.
     func refreshStatus() async {
         isRefreshing = true
         defer { isRefreshing = false }
@@ -110,8 +122,14 @@ final class HTTPManager: ObservableObject {
         let home = await request(path: "/api/snapshot", query: "groups=home-lite") ?? Data("{}".utf8)
         let nagCfg = await request(path: "/api/nag/config") ?? Data("{}".utf8)
         let blinkCfg = await request(path: "/api/blinkA/stats") ?? Data("{}".utf8)
-        statusJSON = mergeJSON4([
-            ("", settings), ("", home), ("nagCfg", nagCfg), ("blinkCfg", blinkCfg)
+        let rearCfg = await request(path: "/api/rear-belt/stats") ?? Data("{}".utf8)
+        let apCfg = await request(path: "/api/auto-park/stats") ?? Data("{}".utf8)
+        let sysVer = await request(path: "/api/system/stats", query: "section=system") ?? Data("{}".utf8)
+
+        statusJSON = mergeJSON([
+            ("", settings), ("", home),
+            ("nagCfg", nagCfg), ("blinkCfg", blinkCfg),
+            ("rearCfg", rearCfg), ("apCfg", apCfg), ("sysVer", sysVer)
         ])
 
         if let obj = try? JSONSerialization.jsonObject(with: Data(statusJSON.utf8)) as? [String: Any] {
@@ -121,6 +139,8 @@ final class HTTPManager: ObservableObject {
             }
             toggles["nag"] = flag("nagCfg", "enabled")
             toggles["blink"] = flag("blinkCfg", "enabled")
+            toggles["rearBelt"] = flag("rearCfg", "enabled")
+            toggles["autoPark"] = flag("apCfg", "enabled")
             // settings-lite: summon.tlssc, s3xy.bluetoothEnabled
             if let summon = obj["summon"] as? [String: Any] {
                 toggles["tlssc"] = summon["tlssc"] as? Bool ?? false
@@ -131,7 +151,8 @@ final class HTTPManager: ObservableObject {
         }
     }
 
-    private func mergeJSON4(_ parts: [(String, Data)]) -> String {
+    /// Merge JSON parts under optional roots. Empty root merges keys at top level.
+    private func mergeJSON(_ parts: [(String, Data)]) -> String {
         var merged: [String: Any] = [:]
         for (root, data) in parts {
             guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
@@ -147,7 +168,7 @@ final class HTTPManager: ObservableObject {
         return String(data: out, encoding: .utf8) ?? "{}"
     }
 
-    // MARK: - Actions (mapped from the old 15 toggles)
+    // MARK: - Actions (mapped to the firmware's native API)
 
     /// Each key maps to the modern API endpoint. Values are the firmware's native args.
     func setToggle(_ key: String, _ on: Bool) async {
@@ -164,6 +185,16 @@ final class HTTPManager: ObservableObject {
             await post(on ? "/api/s3xy/bluetooth-enable" : "/api/s3xy/bluetooth-disable", [:])
         case "preheat":
             await post("/api/features/preheat", ["enabled": on ? "1" : "0"])
+        // v20: rear-belt suppression uses the TSL config bit (rearBuckle). The
+        // firmware reports needsTslDongle=true — an external BLE dongle is
+        // required for the bit to actually reach the car. Toggling only saves
+        // the config/frame preview locally. The UI states this honestly.
+        case "rearBelt":
+            await post("/api/rear-belt/update", ["enabled": on ? "1" : "0"])
+        // v20: auto-park assist = DAS Autopark episode gate + injection pause.
+        // The car's own APA performs the maneuver; this only manages unlock/safety.
+        case "autoPark":
+            await post("/api/auto-park/update", ["enabled": on ? "1" : "0"])
         default:
             appendLog("未知开关 \(key)")
             return

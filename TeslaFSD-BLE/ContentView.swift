@@ -26,6 +26,10 @@ struct ContentView: View {
             .init(key: "blink", label: "自动转向灯", detail: "NOA 进阶 EAP 变道打灯"),
             .init(key: "s3xy", label: "S3XY 蓝牙按键", detail: "BLE 主机连 S3XY Button"),
         ]),
+        ("泊车 / 舒适（v20 新增）", [
+            .init(key: "rearBelt", label: "后排安全带提醒屏蔽", detail: "TSL 配置位 rearBuckle（byte34 bit3）· 需外部 BLE 设备生效"),
+            .init(key: "autoPark", label: "离车泊入辅助", detail: "DAS Autopark 门控（0x39B/0x399）· 泊车由车机 APA 执行"),
+        ]),
         ("服务 / 预处理", [
             .init(key: "preheat", label: "电池预热", detail: "开启预热菜单与入口"),
         ]),
@@ -46,6 +50,8 @@ struct ContentView: View {
                     connectionCard
                     if api.connectionState == "已连接" {
                         statusCard
+                        versionCard
+                        featureDetailCard
                         ForEach(groups, id: \.0) { title, items in toggleGroup(title, items) }
                         actionGroup
                     }
@@ -86,7 +92,7 @@ struct ContentView: View {
                     .autocapitalization(.none)
                     .disableAutocorrection(true)
             }
-            Text("先连接板子热点 P4-CAN-XXXX（密码 12345678），或让手机与板子同局域网。")
+            Text("手机连板子热点 P4-CAN-XXXX（密码 12345678），或让手机与板子同局域网。走 Wi-Fi HTTP，不用蓝牙。")
                 .font(.caption).foregroundColor(.secondary)
         }
         .padding()
@@ -95,22 +101,84 @@ struct ContentView: View {
 
     // MARK: status card
     var statusCard: some View {
-        // fwVersion/canNReady come from p4CanWriteStatus(), present in the
-        // cantraffic group of /api/snapshot (and in system stats).
-        let fw = firstStr([["system", "fwVersion"], ["cantraffic", "fwVersion"]])
+        // fwFull / canNReady come from the system stats + cantraffic groups.
+        let fwFull = firstStr([["sysVer", "fwFull"], ["system", "fwFull"], ["system", "fwVersion"], ["cantraffic", "fwVersion"]])
         let nBus = firstInt([["cantraffic", "canBusCount"], ["system", "canBusCount"]])
         let c1 = firstBool([["cantraffic", "can1Ready"], ["system", "can1Ready"]])
         let c2 = firstBool([["cantraffic", "can2Ready"], ["system", "can2Ready"]])
         let c3 = firstBool([["cantraffic", "can3Ready"], ["system", "can3Ready"]])
         return VStack(alignment: .leading, spacing: 8) {
             Text("设备状态").font(.headline)
-            HStack { Text("固件"); Spacer(); Text(fw.isEmpty ? "v3.47.0-Ultra" : fw).foregroundColor(.secondary) }
+            HStack { Text("固件"); Spacer(); Text(fwFull.isEmpty ? "v3.47.0-Ultra" : fwFull).foregroundColor(.secondary).multilineTextAlignment(.trailing) }
             HStack { Text("CAN 总线数"); Spacer(); Text(nBus > 0 ? "\(nBus) 路 TWAI" : "3 路 TWAI").foregroundColor(.secondary) }
             HStack { Text("BODY / CHASSIS / PARTY"); Spacer()
                 Text("\(c1 ? "●" : "○") / \(c2 ? "●" : "○") / \(c3 ? "●" : "○")")
                     .foregroundColor((c1 || c2 || c3) ? .green : .secondary) }
         }
         .font(.subheadline)
+        .padding()
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
+    }
+
+    // MARK: version detail card (v06 firmware tags)
+    var versionCard: some View {
+        let patch = firstStr([["sysVer", "fwPatch"]])
+        let lang = firstStr([["sysVer", "fwLang"]])
+        let chip = firstStr([["sysVer", "fwChip"]])
+        let date = firstStr([["sysVer", "fwBuildDate"]])
+        let model = firstStr([["sysVer", "chipModel"]])
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("版本详情").font(.headline)
+            HStack { Text("App"); Spacer(); Text(api.appVersion).foregroundColor(.secondary) }
+            HStack { Text("补丁 / 语言 / 芯片"); Spacer()
+                Text("\(patch.isEmpty ? "—" : patch) / \(lang.isEmpty ? "—" : lang) / \(chip.isEmpty ? "—" : chip)")
+                    .foregroundColor(.secondary).multilineTextAlignment(.trailing) }
+            HStack { Text("编译时间"); Spacer(); Text(date.isEmpty ? "—" : date).foregroundColor(.secondary).multilineTextAlignment(.trailing) }
+            if !model.isEmpty { HStack { Text("芯片型号"); Spacer(); Text(model).foregroundColor(.secondary) } }
+        }
+        .font(.subheadline)
+        .padding()
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
+    }
+
+    // MARK: new-feature capability card (honest limits)
+    var featureDetailCard: some View {
+        let rbState = firstStr([["rearCfg", "state"]])
+        let rbNeedsDongle = firstBool([["rearCfg", "needsTslDongle"]])
+        let rbTransport = firstStr([["rearCfg", "transport"]])
+        let rbFrame = firstStr([["rearCfg", "writeFrameHex"]])
+        let apState = firstStr([["apCfg", "state"]])
+        let apPaused = firstBool([["apCfg", "injectionPaused"]])
+        let apReady = firstBool([["apCfg", "autoparkReady"]])
+        let apParked = firstBool([["apCfg", "autoParked"]])
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("新功能状态（v20）").font(.headline)
+            Group {
+                Text("后排安全带屏蔽：\(rbState.isEmpty ? "—" : rbState)").font(.subheadline)
+                HStack { Text("生效条件"); Spacer()
+                    Text(rbNeedsDongle ? "需外部 TSL BLE 设备" : "本地可注入")
+                        .foregroundColor(rbNeedsDongle ? .orange : .green).font(.caption) }
+                if !rbTransport.isEmpty {
+                    Text("传输：\(rbTransport)").font(.caption).foregroundColor(.secondary)
+                }
+                if !rbFrame.isEmpty {
+                    Text("配置帧：\(rbFrame)").font(.system(size: 10, design: .monospaced)).foregroundColor(.secondary)
+                        .lineLimit(2).truncationMode(.middle)
+                }
+            }
+            Divider()
+            Group {
+                Text("离车泊入辅助：\(apState.isEmpty ? "—" : apState)").font(.subheadline)
+                HStack {
+                    Text("Autopark 就绪 \(apReady ? "●" : "○")").font(.caption)
+                    Text("已泊入 \(apParked ? "●" : "○")").font(.caption)
+                    Spacer()
+                    Text(apPaused ? "注入已暂停" : "注入正常").font(.caption)
+                        .foregroundColor(apPaused ? .orange : .green)
+                }
+                Text("泊车动作由车机 APA 执行；本模块只做解锁 + 安全门控 + 诊断。").font(.caption).foregroundColor(.secondary)
+            }
+        }
         .padding()
         .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
     }

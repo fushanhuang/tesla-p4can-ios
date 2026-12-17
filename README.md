@@ -20,6 +20,16 @@ iPhone/iPad 配置 App，通过 **Wi-Fi HTTP API** 连接 ESP32-P4 三路 CAN �
 
 旧版已归档：`_versions/v19-pre-http-migration-20261215/`。
 
+## v20 同步固件新功能（2026-12-18）
+
+固件升级到含 v04 新功能 + v06 内部版本标识的构建后，App 同步新增：
+
+- **后排安全带提醒屏蔽**：开关映射到 `POST /api/rear-belt/update?enabled=1|0`。真实机制是 TSL 配置位 `rearBuckle`（byte34 bit3），**需要外部 TSL/飞凡 BLE 设备才会作用到车**；本 App 如实显示 `needsTslDongle` / `transport` / 配置帧预览，不隐瞒限制。
+- **离车泊入辅助**：开关映射到 `POST /api/auto-park/update?enabled=1|0`。真实机制是 DAS Autopark episode 检测 + 注入暂停门控（`0x39B`/`0x399`）；**泊车动作由车机 APA 执行**，模块只做解锁 + 安全门控 + 诊断。App 显示 Autopark 就绪/已泊入/注入暂停状态。
+- **版本信息**：状态卡读取 `GET /api/system/stats?section=system` 的 `fwFull/fwPatch/fwLang/fwChip/fwBuildDate/chipModel`，刷进去后一眼可辨固件语言与芯片版本；App 自身版本标为 `v20`。
+
+修改前源码快照：本地 `p4-3can-research/_versions/v20-pre-ios-feature-sync-20261218/`（不在本 GitHub 仓库内，仅本地留存供回滚）。
+
 ## 连接方式
 
 1. iPhone 连上模块的热点 `P4-CAN-XXXX`（默认密码 `12345678`），或让手机与模块处于同一局域网。
@@ -35,13 +45,15 @@ iPhone/iPad 配置 App，通过 **Wi-Fi HTTP API** 连接 ESP32-P4 三路 CAN �
 | 自动转向灯 | `POST /api/blinkA/enable` / `disable` |
 | S3XY 蓝牙按键 | `POST /api/s3xy/bluetooth-enable` / `disable` |
 | 电池预热 | `POST /api/features/preheat?enabled=1\|0` |
+| 后排安全带提醒屏蔽（v20） | `POST /api/rear-belt/update?enabled=1\|0` |
+| 离车泊入辅助（v20） | `POST /api/auto-park/update?enabled=1\|0` |
 | 进入服务模式 | `POST /api/service-mode/enter` |
 | 恢复服务设置 | `POST /api/service-mode/restore?enabled=1` |
 | 重新初始化 CAN | `POST /api/system/reinit-can` |
 | 清零统计 | `POST /api/system/reset-stats` |
 | 重启设备 | `POST /api/system/reboot` |
 
-状态来源：`GET /api/snapshot?groups=settings-lite` + `home-lite`，外加 `GET /api/nag/config`、`GET /api/blinkA/stats`（后两者的 enabled 标志不在 snapshot 里）。
+状态来源：`GET /api/snapshot?groups=settings-lite` + `home-lite`，外加 `GET /api/nag/config`、`GET /api/blinkA/stats`、`GET /api/rear-belt/stats`、`GET /api/auto-park/stats`、`GET /api/system/stats?section=system`（这些 enabled 标志/版本字段不在 snapshot 里）。
 
 ## IPA 编译状态（已成功）
 
@@ -70,4 +82,4 @@ AirDrop / 文件 App 把 IPA 传到 iPhone → 用 TrollStore 打开 → Install
 
 ## 固件
 
-成品固件：`p4-3can-research/Tesla-P4CAN-Ultra/firmware/Tesla-P4CAN-Ultra-v3.47.0-zhCN-C5-ota.bin`（中文版，C5，32MB Flash）。微雪 P4-WIFI6-DB 首次刷机需先烧 C5 ESP-Hosted 从机固件，再通过 Web 面板 OTA 升级此包。详见项目根目录调研文档。
+配套固件（含 v04 新功能 + v06 内部版本标识）：`p4-3can-research/Tesla-P4CAN-Ultra/build_check/FINAL/` 下的 `Tesla-P4CAN-Ultra-v3.47.0-Ultra-zhCN-REV3X.OTA.bin`（中文）或 `...-en-REV3X.OTA.bin`（英文），内部版本串 `v3.47.0-Ultra+hy-v06-<语言>-REV3X`。微雪 P4-WIFI6-DB 首次刷机需先烧 C5 ESP-Hosted 从机固件，再通过 Web 面板 OTA 升级此包。详见 `新功能实现与代码审查-20261217.md`。
