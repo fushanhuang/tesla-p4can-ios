@@ -57,8 +57,9 @@ iPhone/iPad 配置 App，通过 **Wi-Fi HTTP API** 连接 ESP32-P4 三路 CAN �
 
 ## IPA 编译状态（已成功）
 
-GitHub Actions **Run #8 编译成功**，产出的 TrollStore IPA 已下载到本地：
-`TeslaFSD-BLE-TrollStore.ipa`（131 KB，含 `ldid -S` 假签名，可直接 TrollStore 安装）。
+GitHub Actions 编译成功。最新为 v20（run `50101260209`，commit `059812c`），产出的 TrollStore IPA 已下载到本地：
+`TeslaFSD-BLE-TrollStore-v20.ipa`（约 146 KB，主二进制 419 KB，含 `ldid -S` 假签名，可直接 TrollStore 安装）。
+二进制已验证含 `/api/rear-belt/`、`/api/auto-park/`、`fwFull`、`v20` 等新功能标记。旧版 v19 IPA（131 KB）仍在本地归档。
 
 - CI 使用 `macos-15-intel` runner（该账号的 arm64 runner 分配不到；且 Intel 上 Homebrew 无 bottle，改用 Procursus 预编译 ldid）。
 - 在线下载：仓库 Actions 页 → 最近一次成功 run → Artifacts → `TeslaFSD-BLE-TrollStore-IPA`（需登录 GitHub）。
