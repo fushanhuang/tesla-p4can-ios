@@ -26,9 +26,13 @@ struct ContentView: View {
             .init(key: "blink", label: "自动转向灯", detail: "NOA 进阶 EAP 变道打灯"),
             .init(key: "s3xy", label: "S3XY 蓝牙按键", detail: "BLE 主机连 S3XY Button"),
         ]),
-        ("泊车 / 舒适（v20 新增）", [
-            .init(key: "rearBelt", label: "后排安全带提醒屏蔽", detail: "TSL 配置位 rearBuckle（byte34 bit3）· 需外部 BLE 设备生效"),
+        ("泊车 / 舒适", [
+            .init(key: "rearBelt", label: "后排安全带提醒屏蔽", detail: "0x3C2 mux0 占用位读改写 · CAN 本地注入，无需 BLE 设备"),
             .init(key: "autoPark", label: "离车泊入辅助", detail: "DAS Autopark 门控（0x39B/0x399）· 泊车由车机 APA 执行"),
+        ]),
+        ("免重启 / 服务（v21 新增）", [
+            .init(key: "chinaRestore", label: "恢复 TLSSC", detail: "EAP 补发的前置条件 · 车机唤醒时读配置用"),
+            .init(key: "eapNr", label: "0x331 免重启补发", detail: "写好的帧提前喂车机 · 每次唤醒重开窗口"),
         ]),
         ("服务 / 预处理", [
             .init(key: "preheat", label: "电池预热", detail: "开启预热菜单与入口"),
@@ -92,7 +96,7 @@ struct ContentView: View {
                     .autocapitalization(.none)
                     .disableAutocorrection(true)
             }
-            Text("手机连板子热点 P4-CAN-XXXX（密码 12345678），或让手机与板子同局域网。走 Wi-Fi HTTP，不用蓝牙。")
+            Text("手机连板子热点 P4-CAN-DE46 / DE63（密码 12345678），或让手机与板子同局域网。走 Wi-Fi HTTP，不用蓝牙。")
                 .font(.caption).foregroundColor(.secondary)
         }
         .padding()
@@ -151,12 +155,20 @@ struct ContentView: View {
         let apPaused = firstBool([["apCfg", "injectionPaused"]])
         let apReady = firstBool([["apCfg", "autoparkReady"]])
         let apParked = firstBool([["apCfg", "autoParked"]])
+        // v21: EAP anti-restart replay diagnostics from svcCfg.eap.
+        let eapState = firstStr([["svcCfg", "eap", "state"]])
+        let eapOn = firstBool([["svcCfg", "eap", "enabled"]])
+        let eapCache = firstBool([["svcCfg", "eap", "cacheValid"]])
+        let eapBootPrime = firstBool([["svcCfg", "eap", "bootPrimeOk"]])
+        let eapReplayOk = firstInt([["svcCfg", "eap", "replayOk"]])
+        let eapWake = firstInt([["svcCfg", "eap", "wakeRearms"]])
+        let eapCacheHex = firstStr([["svcCfg", "eap", "cacheHex"]])
         return VStack(alignment: .leading, spacing: 8) {
-            Text("新功能状态（v20）").font(.headline)
+            Text("新功能状态（v21）").font(.headline)
             Group {
                 Text("后排安全带屏蔽：\(rbState.isEmpty ? "—" : rbState)").font(.subheadline)
                 HStack { Text("生效条件"); Spacer()
-                    Text(rbNeedsDongle ? "需外部 TSL BLE 设备" : "本地可注入")
+                    Text(rbNeedsDongle ? "需外部 TSL BLE 设备" : "CAN 本地注入")
                         .foregroundColor(rbNeedsDongle ? .orange : .green).font(.caption) }
                 if !rbTransport.isEmpty {
                     Text("传输：\(rbTransport)").font(.caption).foregroundColor(.secondary)
@@ -177,6 +189,25 @@ struct ContentView: View {
                         .foregroundColor(apPaused ? .orange : .green)
                 }
                 Text("泊车动作由车机 APA 执行；本模块只做解锁 + 安全门控 + 诊断。").font(.caption).foregroundColor(.secondary)
+            }
+            Divider()
+            Group {
+                Text("0x331 免重启补发：\(eapState.isEmpty ? "—" : eapState)").font(.subheadline)
+                HStack {
+                    Text("补发 \(eapOn ? "开" : "关")").font(.caption)
+                    Text("缓存 \(eapCache ? "✓" : "✗")").font(.caption)
+                    Text("首帧抢发 \(eapBootPrime ? "✓" : "✗")").font(.caption)
+                }
+                .foregroundColor(eapOn && eapCache ? .green : .secondary)
+                HStack {
+                    Text("补发成功 \(eapReplayOk)").font(.caption)
+                    Spacer()
+                    Text("唤醒补发 \(eapWake) 次").font(.caption).foregroundColor(.blue)
+                }
+                if !eapCacheHex.isEmpty {
+                    Text("写好帧：\(eapCacheHex)").font(.system(size: 10, design: .monospaced)).foregroundColor(.secondary)
+                }
+                Text("每次车机唤醒重开窗口，抢在车机读配置前喂入写好的帧。").font(.caption).foregroundColor(.secondary)
             }
         }
         .padding()

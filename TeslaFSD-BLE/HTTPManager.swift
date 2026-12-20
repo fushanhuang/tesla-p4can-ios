@@ -1,10 +1,15 @@
 import Foundation
 import UIKit
 
-/// HTTPManager — P4-CAN-Ultra management client (v20).
+/// HTTPManager — P4-CAN-Ultra management client (v21).
 ///
-/// v20 syncs the firmware's v04/v06 additions:
-///   - Rear belt reminder suppression (TSL config bit `rearBuckle`, byte34 bit3)
+/// v21 syncs the firmware's v09/v10/v11 additions:
+///   - Rear-belt suppression is now CAN injection on 0x3C2 mux0 (no TSL dongle)
+///   - Fixed per-board SSID derived from P4 efuse MAC (P4-CAN-DE46 / DE63)
+///   - EAP anti-restart 0x331 replay status incl. wake-rearm count (v11)
+///   - Toggle for the 0x331 anti-restart replay (/api/service-mode/eap-nr)
+///
+/// v20 (kept) synced:
 ///   - Auto-park assist (DAS Autopark episode gate, 0x39B/0x399)
 ///   - Structured firmware version string (hy-vNN / language / chip revision)
 ///
@@ -20,7 +25,7 @@ import UIKit
 @MainActor
 final class HTTPManager: ObservableObject {
     /// App-level version. Firmware reports its own full string via /api/system/stats.
-    let appVersion = "v20"
+    let appVersion = "v21"
 
     @Published var connectionState = "未连接"
     @Published var host: String = "192.168.4.1"
@@ -114,7 +119,7 @@ final class HTTPManager: ObservableObject {
     // MARK: - Status
 
     /// Pull a combined status: telemetry snapshot + exact config endpoints.
-    /// v20 adds rear-belt / auto-park stats and the structured system version.
+    /// v21 adds service-mode stats (EAP anti-restart / wake rearm count).
     func refreshStatus() async {
         isRefreshing = true
         defer { isRefreshing = false }
@@ -125,11 +130,13 @@ final class HTTPManager: ObservableObject {
         let rearCfg = await request(path: "/api/rear-belt/stats") ?? Data("{}".utf8)
         let apCfg = await request(path: "/api/auto-park/stats") ?? Data("{}".utf8)
         let sysVer = await request(path: "/api/system/stats", query: "section=system") ?? Data("{}".utf8)
+        let svcCfg = await request(path: "/api/service-mode/stats") ?? Data("{}".utf8)
 
         statusJSON = mergeJSON([
             ("", settings), ("", home),
             ("nagCfg", nagCfg), ("blinkCfg", blinkCfg),
-            ("rearCfg", rearCfg), ("apCfg", apCfg), ("sysVer", sysVer)
+            ("rearCfg", rearCfg), ("apCfg", apCfg), ("sysVer", sysVer),
+            ("svcCfg", svcCfg)
         ])
 
         if let obj = try? JSONSerialization.jsonObject(with: Data(statusJSON.utf8)) as? [String: Any] {
@@ -137,10 +144,19 @@ final class HTTPManager: ObservableObject {
                 guard let d = obj[root] as? [String: Any] else { return false }
                 return d[key] as? Bool ?? false
             }
+            // Nested flag: obj[root][root2][key] (e.g. svcCfg.eap.enabled).
+            func flag(_ root: String, _ key: String, root2: String) -> Bool {
+                guard let d = obj[root] as? [String: Any],
+                      let d2 = d[root2] as? [String: Any] else { return false }
+                return d2[key] as? Bool ?? false
+            }
             toggles["nag"] = flag("nagCfg", "enabled")
             toggles["blink"] = flag("blinkCfg", "enabled")
             toggles["rearBelt"] = flag("rearCfg", "enabled")
             toggles["autoPark"] = flag("apCfg", "enabled")
+            // v21: eap enabled (0x331 replay) + prereq (chinaRestore).
+            toggles["eapNr"] = flag("svcCfg", "enabled", root2: "eap")
+            toggles["chinaRestore"] = flag("svcCfg", "chinaRestore")
             // settings-lite: summon.tlssc, s3xy.bluetoothEnabled
             if let summon = obj["summon"] as? [String: Any] {
                 toggles["tlssc"] = summon["tlssc"] as? Bool ?? false
@@ -185,16 +201,21 @@ final class HTTPManager: ObservableObject {
             await post(on ? "/api/s3xy/bluetooth-enable" : "/api/s3xy/bluetooth-disable", [:])
         case "preheat":
             await post("/api/features/preheat", ["enabled": on ? "1" : "0"])
-        // v20: rear-belt suppression uses the TSL config bit (rearBuckle). The
-        // firmware reports needsTslDongle=true — an external BLE dongle is
-        // required for the bit to actually reach the car. Toggling only saves
-        // the config/frame preview locally. The UI states this honestly.
+        // v21: rear-belt suppression is CAN injection on 0x3C2 mux0
+        // (VCLEFT occupancy bits, ON->OFF). No external BLE dongle needed.
         case "rearBelt":
             await post("/api/rear-belt/update", ["enabled": on ? "1" : "0"])
         // v20: auto-park assist = DAS Autopark episode gate + injection pause.
         // The car's own APA performs the maneuver; this only manages unlock/safety.
         case "autoPark":
             await post("/api/auto-park/update", ["enabled": on ? "1" : "0"])
+        // v21: EAP anti-restart 0x331 replay (boot prime + wake rearm).
+        // Prerequisite: "恢复 TLSSC" (chinaRestore) must be enabled too.
+        case "eapNr":
+            await post("/api/service-mode/eap-nr", ["enabled": on ? "1" : "0"])
+        // v21: restore TLSSC — the prerequisite for EAP replay to take effect.
+        case "chinaRestore":
+            await post("/api/service-mode/restore", ["enabled": on ? "1" : "0"])
         default:
             appendLog("未知开关 \(key)")
             return
