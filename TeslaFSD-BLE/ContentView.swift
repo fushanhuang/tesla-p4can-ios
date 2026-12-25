@@ -28,11 +28,11 @@ struct ContentView: View {
         ]),
         ("泊车 / 舒适", [
             .init(key: "rearBelt", label: "后排安全带提醒屏蔽", detail: "0x3C2 mux0 占用位读改写 · CAN 本地注入，无需 BLE 设备"),
-            .init(key: "autoPark", label: "离车泊入辅助", detail: "DAS Autopark 门控（0x39B/0x399）· 泊车由车机 APA 执行"),
+            .init(key: "autoPark", label: "离车自动泊入", detail: "Walk-Away Autopark · 在座/安全带/关门防中断，泊车由车机 APA 执行"),
         ]),
-        ("免重启 / 服务（v21 新增）", [
+        ("免重启 / 服务（v22 · v3.48.7）", [
             .init(key: "chinaRestore", label: "恢复 TLSSC", detail: "EAP 补发的前置条件 · 车机唤醒时读配置用"),
-            .init(key: "eapNr", label: "0x331 免重启补发", detail: "写好的帧提前喂车机 · 每次唤醒重开窗口"),
+            .init(key: "eapNr", label: "0x331 免重启补发", detail: "常电休眠防唤醒门控 · 需连续 2 帧原厂帧确认真唤醒"),
         ]),
         ("服务 / 预处理", [
             .init(key: "preheat", label: "电池预热", detail: "开启预热菜单与入口"),
@@ -155,7 +155,7 @@ struct ContentView: View {
         let apPaused = firstBool([["apCfg", "injectionPaused"]])
         let apReady = firstBool([["apCfg", "autoparkReady"]])
         let apParked = firstBool([["apCfg", "autoParked"]])
-        // v21: EAP anti-restart replay diagnostics from svcCfg.eap.
+        // v22: EAP anti-restart replay diagnostics from svcCfg.eap (incl. sleep gate).
         let eapState = firstStr([["svcCfg", "eap", "state"]])
         let eapOn = firstBool([["svcCfg", "eap", "enabled"]])
         let eapCache = firstBool([["svcCfg", "eap", "cacheValid"]])
@@ -163,8 +163,9 @@ struct ContentView: View {
         let eapReplayOk = firstInt([["svcCfg", "eap", "replayOk"]])
         let eapWake = firstInt([["svcCfg", "eap", "wakeRearms"]])
         let eapCacheHex = firstStr([["svcCfg", "eap", "cacheHex"]])
+        let eapGateName = firstStr([["svcCfg", "eap", "gateName"]])
         return VStack(alignment: .leading, spacing: 8) {
-            Text("新功能状态（v21）").font(.headline)
+            Text("新功能状态（v22）").font(.headline)
             Group {
                 Text("后排安全带屏蔽：\(rbState.isEmpty ? "—" : rbState)").font(.subheadline)
                 HStack { Text("生效条件"); Spacer()
@@ -180,7 +181,7 @@ struct ContentView: View {
             }
             Divider()
             Group {
-                Text("离车泊入辅助：\(apState.isEmpty ? "—" : apState)").font(.subheadline)
+                Text("离车自动泊入：\(apState.isEmpty ? "—（v17 已升级为 Walk-Away Autopark，详见面板）" : apState)").font(.subheadline)
                 HStack {
                     Text("Autopark 就绪 \(apReady ? "●" : "○")").font(.caption)
                     Text("已泊入 \(apParked ? "●" : "○")").font(.caption)
@@ -188,7 +189,7 @@ struct ContentView: View {
                     Text(apPaused ? "注入已暂停" : "注入正常").font(.caption)
                         .foregroundColor(apPaused ? .orange : .green)
                 }
-                Text("泊车动作由车机 APA 执行；本模块只做解锁 + 安全门控 + 诊断。").font(.caption).foregroundColor(.secondary)
+                Text("泊车动作由车机 APA 执行；v17 起在座/安全带/关门伪装由 ultra_away_park 管理。").font(.caption).foregroundColor(.secondary)
             }
             Divider()
             Group {
@@ -204,10 +205,18 @@ struct ContentView: View {
                     Spacer()
                     Text("唤醒补发 \(eapWake) 次").font(.caption).foregroundColor(.blue)
                 }
+                if !eapGateName.isEmpty {
+                    HStack {
+                        Text("休眠门控：\(eapGateName)").font(.caption)
+                        Spacer()
+                        Text(eapGateName == "sleep_blocked" ? "阻止常电循环唤醒" : "正常").font(.caption)
+                            .foregroundColor(eapGateName == "sleep_blocked" ? .blue : .green)
+                    }
+                }
                 if !eapCacheHex.isEmpty {
                     Text("写好帧：\(eapCacheHex)").font(.system(size: 10, design: .monospaced)).foregroundColor(.secondary)
                 }
-                Text("每次车机唤醒重开窗口，抢在车机读配置前喂入写好的帧。").font(.caption).foregroundColor(.secondary)
+                Text("v3.48.5 常电休眠加固：盲发 ≤10s，休眠 ≥6s 后须 2.5s 内连续 ≥2 帧原厂 0x331 才恢复补发。").font(.caption).foregroundColor(.secondary)
             }
         }
         .padding()

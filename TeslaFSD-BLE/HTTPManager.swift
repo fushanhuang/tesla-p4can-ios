@@ -1,9 +1,14 @@
 import Foundation
 import UIKit
 
-/// HTTPManager — P4-CAN-Ultra management client (v21).
+/// HTTPManager — P4-CAN-Ultra management client (v22).
 ///
-/// v21 syncs the firmware's v09/v10/v11 additions:
+/// v22 syncs the firmware's v17 / upstream v3.48.7 additions:
+///   - 12V constant-power sleep-wake hardening gate (svcCfg.eap.gate / gateName)
+///   - Non-recursive mutex re-entry fix eliminates silent 0x331 replay drops
+///   - Walk-Away Autopark (ultra_away_park.h) replaces legacy auto-park assist
+///
+/// v21 synced the firmware's v09/v10/v11 additions:
 ///   - Rear-belt suppression is now CAN injection on 0x3C2 mux0 (no TSL dongle)
 ///   - Fixed per-board SSID derived from P4 efuse MAC (P4-CAN-DE46 / DE63)
 ///   - EAP anti-restart 0x331 replay status incl. wake-rearm count (v11)
@@ -13,7 +18,7 @@ import UIKit
 ///   - Auto-park assist (DAS Autopark episode gate, 0x39B/0x399)
 ///   - Structured firmware version string (hy-vNN / language / chip revision)
 ///
-/// The v3.47.0-Ultra firmware serves a Web dashboard + JSON API over the
+/// The v3.48.7-Ultra firmware serves a Web dashboard + JSON API over the
 /// ESP32-C5 ESP-Hosted Wi-Fi AP. The iPhone joins the board's AP
 /// (`P4-CAN-XXXX`, password `12345678`) and talks to http://192.168.4.1.
 ///
@@ -25,7 +30,7 @@ import UIKit
 @MainActor
 final class HTTPManager: ObservableObject {
     /// App-level version. Firmware reports its own full string via /api/system/stats.
-    let appVersion = "v21"
+    let appVersion = "v22"
 
     @Published var connectionState = "未连接"
     @Published var host: String = "192.168.4.1"
@@ -128,7 +133,7 @@ final class HTTPManager: ObservableObject {
         let nagCfg = await request(path: "/api/nag/config") ?? Data("{}".utf8)
         let blinkCfg = await request(path: "/api/blinkA/stats") ?? Data("{}".utf8)
         let rearCfg = await request(path: "/api/rear-belt/stats") ?? Data("{}".utf8)
-        let apCfg = await request(path: "/api/auto-park/stats") ?? Data("{}".utf8)
+        let apCfg = await request(path: "/api/ultra/away-park/stats") ?? Data("{}".utf8)
         let sysVer = await request(path: "/api/system/stats", query: "section=system") ?? Data("{}".utf8)
         let svcCfg = await request(path: "/api/service-mode/stats") ?? Data("{}".utf8)
 
@@ -205,11 +210,11 @@ final class HTTPManager: ObservableObject {
         // (VCLEFT occupancy bits, ON->OFF). No external BLE dongle needed.
         case "rearBelt":
             await post("/api/rear-belt/update", ["enabled": on ? "1" : "0"])
-        // v20: auto-park assist = DAS Autopark episode gate + injection pause.
-        // The car's own APA performs the maneuver; this only manages unlock/safety.
+        // v22: firmware v17 upgraded this to Walk-Away Autopark (ultra_away_park.h).
+        // Same enabled=1/0 parameter; the car's APA performs the maneuver.
         case "autoPark":
-            await post("/api/auto-park/update", ["enabled": on ? "1" : "0"])
-        // v21: EAP anti-restart 0x331 replay (boot prime + wake rearm).
+            await post("/api/ultra/away-park/control", ["enabled": on ? "1" : "0"])
+        // v21/v22: EAP anti-restart 0x331 replay (v3.48.5 constant-power sleep gate).
         // Prerequisite: "恢复 TLSSC" (chinaRestore) must be enabled too.
         case "eapNr":
             await post("/api/service-mode/eap-nr", ["enabled": on ? "1" : "0"])
